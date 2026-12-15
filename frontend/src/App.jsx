@@ -89,6 +89,8 @@ export default function App() {
       }
     } catch (err) {
       setBackendOnline(false);
+      setSimulationResult(null);
+      setConnectivityResult(null);
       setApiError(
         err instanceof Error
           ? `${err.message} Start FastAPI with uvicorn on http://127.0.0.1:8000.`
@@ -166,6 +168,7 @@ export default function App() {
       const data = await response.json();
       setConnectivityResult(data);
     } catch (err) {
+      setConnectivityResult(null);
       setConnectivityError(
         err instanceof Error ? err.message : 'Unable to evaluate connectivity via FastAPI.'
       );
@@ -267,6 +270,8 @@ export default function App() {
       }
     } catch (err) {
       setBackendOnline(false);
+      setSimulationResult(null);
+      setConnectivityResult(null);
       setSimulationError(
         err instanceof Error
           ? `${err.message} Make sure the FastAPI backend is running on port 8000.`
@@ -579,7 +584,7 @@ export default function App() {
               </div>
 
               {/* SIMULATION RESULTS VIEW */}
-              {simulationResult && (
+              {backendOnline && simulationResult && (
                 <div>
                   {/* Critical Security Risk Banner */}
                   {simulationResult.risk_detected ? (
@@ -687,30 +692,27 @@ export default function App() {
 
                       {/* After Card */}
                       <div className={`comparison-card ${
-                        simulationResult.risk_detected
-                          ? 'denied'
-                          : (simulationResult.proposed_evaluation.status === 'ALLOWED' ? 'allowed' : 'denied')
+                        simulationResult.proposed_evaluation.status === 'ALLOWED' ? 'allowed' : 'denied'
                       }`}>
                         <div className="comparison-header">
                           <h4>AFTER (Proposed Policy)</h4>
-                          <span className={`badge ${
-                            simulationResult.risk_detected
-                              ? 'badge-critical'
-                              : (simulationResult.proposed_evaluation.status === 'ALLOWED' ? 'badge-allowed' : 'badge-denied')
-                          }`}>
-                            {simulationResult.risk_detected ? (
-                              <>
-                                <AlertTriangle size={13} />
-                                CRITICAL RISK
-                              </>
-                            ) : (
-                              simulationResult.proposed_evaluation.status === 'ALLOWED' ? (
-                                <><CheckCircle2 size={13} /> ALLOWED</>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                            <span className={`badge ${
+                              simulationResult.proposed_evaluation.status === 'ALLOWED' ? 'badge-allowed' : 'badge-denied'
+                            }`}>
+                              {simulationResult.proposed_evaluation.status === 'ALLOWED' ? (
+                                <><CheckCircle2 size={13} /> Firewall: ALLOWED</>
                               ) : (
-                                <><XCircle size={13} /> DENIED</>
-                              )
+                                <><XCircle size={13} /> Firewall: DENIED</>
+                              )}
+                            </span>
+                            {simulationResult.risk_detected && (
+                              <span className="badge badge-critical">
+                                <AlertTriangle size={13} />
+                                Guardrail: CRITICAL RISK
+                              </span>
                             )}
-                          </span>
+                          </div>
                         </div>
 
                         <div className="meta-row">

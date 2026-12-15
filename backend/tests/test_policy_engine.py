@@ -10,7 +10,7 @@ Tests:
 """
 
 import pytest
-from fastapi.testclient import TestClient
+from fastapi import HTTPException
 from app.main import app, health_check, get_topology, run_simulation, analyze_connectivity
 from app.models import PolicyRule, SimulationRequest
 from app.policy_engine import (
@@ -190,51 +190,42 @@ def test_fastapi_endpoints_integration():
 
 def test_connectivity_permitted_flow_includes_subnet_and_rule_metadata():
     """Milestone 2: Permitted topology flow returns source CIDR, IP, rule priority, and non-default-deny."""
-    client = TestClient(app)
-    res = client.post(
-        "/api/connectivity",
-        json={
-            "source_segment": "seg-finance",
-            "destination_resource": "res-fin-db",
-            "port": 5432,
-            "protocol": "TCP",
-            "proposed_rule": None
-        }
+    req = SimulationRequest(
+        source_segment="seg-finance",
+        destination_resource="res-fin-db",
+        port=5432,
+        protocol="TCP",
+        proposed_rule=None
     )
-    assert res.status_code == 200
-    data = res.json()
-    assert data["source_cidr"] == "10.10.2.0/24"
-    assert data["destination_ip"] == "10.10.2.50"
-    assert data["port"] == 5432
-    assert data["protocol"] == "TCP"
-    assert data["current_evaluation"]["status"] == "ALLOWED"
-    assert data["current_evaluation"]["matched_rule_id"] == "RULE-020"
-    assert data["current_evaluation"]["matched_rule_priority"] == 20
-    assert data["current_evaluation"]["is_default_deny"] is False
+    result = analyze_connectivity(req)
+    assert result.source_cidr == "10.10.2.0/24"
+    assert result.destination_ip == "10.10.2.50"
+    assert result.port == 5432
+    assert result.protocol == "TCP"
+    assert result.current_evaluation.status == "ALLOWED"
+    assert result.current_evaluation.matched_rule_id == "RULE-020"
+    assert result.current_evaluation.matched_rule_priority == 20
+    assert result.current_evaluation.is_default_deny is False
 
 
 def test_connectivity_denied_flow_exposes_default_deny_reasoning():
     """Milestone 2: Denied flow exposes RULE-999 priority and clear default-deny reasoning."""
-    client = TestClient(app)
-    res = client.post(
-        "/api/connectivity",
-        json={
-            "source_segment": "seg-hr",
-            "destination_resource": "res-it-jumpbox",
-            "port": 22,
-            "protocol": "TCP",
-            "proposed_rule": None
-        }
+    req = SimulationRequest(
+        source_segment="seg-hr",
+        destination_resource="res-it-jumpbox",
+        port=22,
+        protocol="TCP",
+        proposed_rule=None
     )
-    assert res.status_code == 200
-    data = res.json()
-    assert data["source_cidr"] == "10.10.1.0/24"
-    assert data["destination_ip"] == "10.10.3.10"
-    assert data["current_evaluation"]["status"] == "DENIED"
-    assert data["current_evaluation"]["matched_rule_id"] == "RULE-999"
-    assert data["current_evaluation"]["matched_rule_priority"] == 999
-    assert data["current_evaluation"]["is_default_deny"] is True
-    assert "RULE-999" in data["current_evaluation"]["default_deny_reason"]
+    result = analyze_connectivity(req)
+    assert result.source_cidr == "10.10.1.0/24"
+    assert result.destination_ip == "10.10.3.10"
+    assert result.current_evaluation.status == "DENIED"
+    assert result.current_evaluation.matched_rule_id == "RULE-999"
+    assert result.current_evaluation.matched_rule_priority == 999
+    assert result.current_evaluation.is_default_deny is True
+    assert result.current_evaluation.default_deny_reason is not None
+    assert "RULE-999" in result.current_evaluation.default_deny_reason
 
 
 def test_connectivity_connects_before_after_proposed_policy_simulation():
@@ -264,26 +255,23 @@ def test_connectivity_connects_before_after_proposed_policy_simulation():
 
 
 def test_connectivity_rejects_unknown_segment_or_resource():
-    """Milestone 2: Unknown segment or resource returns HTTP 400."""
-    client = TestClient(app)
-    bad_seg = client.post(
-        "/api/connectivity",
-        json={
-            "source_segment": "seg-nonexistent",
-            "destination_resource": "res-fin-db",
-            "port": 5432,
-            "protocol": "TCP"
-        }
+    """Milestone 2: Unknown segment or resource raises HTTP 400."""
+    bad_seg = SimulationRequest(
+        source_segment="seg-nonexistent",
+        destination_resource="res-fin-db",
+        port=5432,
+        protocol="TCP"
     )
-    assert bad_seg.status_code == 400
+    with pytest.raises(HTTPException) as seg_exc:
+        analyze_connectivity(bad_seg)
+    assert seg_exc.value.status_code == 400
 
-    bad_res = client.post(
-        "/api/connectivity",
-        json={
-            "source_segment": "seg-hr",
-            "destination_resource": "res-nonexistent",
-            "port": 5432,
-            "protocol": "TCP"
-        }
+    bad_res = SimulationRequest(
+        source_segment="seg-hr",
+        destination_resource="res-nonexistent",
+        port=5432,
+        protocol="TCP"
     )
-    assert bad_res.status_code == 400
+    with pytest.raises(HTTPException) as res_exc:
+        analyze_connectivity(bad_res)
+    assert res_exc.value.status_code == 400

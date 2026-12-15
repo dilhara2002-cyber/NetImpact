@@ -50,15 +50,16 @@ export default function NetworkTopology({
   const selectedResourceObj = resources.find((r) => r.id === destinationResource) || null;
 
   const isProposedMode = policyViewMode === 'proposed' && hasProposedRule;
-  const activeEval = connectivityResult
+  const activeResult = backendOnline ? connectivityResult : null;
+  const activeEval = activeResult
     ? isProposedMode
-      ? connectivityResult.proposed_evaluation
-      : connectivityResult.current_evaluation
+      ? activeResult.proposed_evaluation
+      : activeResult.current_evaluation
     : null;
 
   const isAllowed = activeEval?.status === 'ALLOWED';
   const hasGuardrailRisk =
-    Boolean(connectivityResult?.risk_detected) && isProposedMode && isAllowed;
+    Boolean(activeResult?.risk_detected) && isProposedMode && isAllowed;
 
   // Compute responsive SVG node coordinates dynamically from FastAPI data
   const svgWidth = 960;
@@ -661,7 +662,7 @@ export default function NetworkTopology({
                       : 'Security Boundary Active'}
                 </text>
 
-                {connectivityResult && hasProposedRule && (
+                {activeResult && hasProposedRule && (
                   <text
                     x={centerX + centerW / 2}
                     y={centerY + 154}
@@ -671,7 +672,7 @@ export default function NetworkTopology({
                     fontWeight="600"
                     fontFamily="Inter, sans-serif"
                   >
-                    {`Delta: ${connectivityResult.change_type}`}
+                    {`Delta: ${activeResult.change_type}`}
                   </text>
                 )}
               </g>
@@ -820,7 +821,7 @@ export default function NetworkTopology({
       </div>
 
       {/* Evaluated Connectivity Verdict & Policy Details */}
-      {connectivityResult && activeEval && (
+      {activeResult && activeEval && (
         <div className="card">
           <div className="topology-controls-header" style={{ marginBottom: '16px' }}>
             <h3 className="card-title" style={{ marginBottom: 0 }}>
@@ -831,43 +832,40 @@ export default function NetworkTopology({
               </span>
             </h3>
 
-            <span
-              className={`badge ${
-                hasGuardrailRisk
-                  ? 'badge-critical'
-                  : isAllowed
-                    ? 'badge-allowed'
-                    : 'badge-denied'
-              }`}
-            >
-              {isAllowed ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
-              <span>
-                {activeEval.status}
-                {hasGuardrailRisk ? ' (GUARDRAIL VIOLATION)' : ''}
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <span className={`badge ${isAllowed ? 'badge-allowed' : 'badge-denied'}`}>
+                {isAllowed ? <CheckCircle2 size={14} /> : <XCircle size={14} />}
+                <span>Firewall: {activeEval.status}</span>
               </span>
-            </span>
+              {hasGuardrailRisk && (
+                <span className="badge badge-critical">
+                  <ShieldAlert size={14} />
+                  <span>Guardrail: VIOLATION DETECTED</span>
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="connectivity-summary-grid">
             <div className="meta-box">
               <span className="meta-label">Source Subnet</span>
-              <span className="meta-value">{connectivityResult.source_cidr}</span>
-              <span className="meta-subtext">{connectivityResult.source_segment_name}</span>
+              <span className="meta-value">{activeResult.source_cidr}</span>
+              <span className="meta-subtext">{activeResult.source_segment_name}</span>
             </div>
 
             <div className="meta-box">
               <span className="meta-label">Destination IP & Target</span>
-              <span className="meta-value">{connectivityResult.destination_ip}</span>
+              <span className="meta-value">{activeResult.destination_ip}</span>
               <span className="meta-subtext">
-                {connectivityResult.destination_resource_name}
-                {connectivityResult.is_critical_target ? ' • Critical Asset' : ''}
+                {activeResult.destination_resource_name}
+                {activeResult.is_critical_target ? ' • Critical Asset' : ''}
               </span>
             </div>
 
             <div className="meta-box">
               <span className="meta-label">Protocol & Port</span>
               <span className="meta-value">
-                {connectivityResult.protocol} / Port {connectivityResult.port}
+                {activeResult.protocol} / Port {activeResult.port}
               </span>
               <span className="meta-subtext">Evaluated by Python Policy Engine</span>
             </div>
@@ -924,7 +922,7 @@ export default function NetworkTopology({
             <div className="mini-delta-grid">
               <div
                 className={`mini-delta-card ${
-                  connectivityResult.current_evaluation.status === 'ALLOWED'
+                  activeResult.current_evaluation.status === 'ALLOWED'
                     ? 'allowed'
                     : 'denied'
                 }`}
@@ -933,79 +931,78 @@ export default function NetworkTopology({
                 <div className="mini-delta-status">
                   <span
                     className={`badge ${
-                      connectivityResult.current_evaluation.status === 'ALLOWED'
+                      activeResult.current_evaluation.status === 'ALLOWED'
                         ? 'badge-allowed'
                         : 'badge-denied'
                     }`}
                   >
-                    {connectivityResult.current_evaluation.status === 'ALLOWED' ? (
+                    {activeResult.current_evaluation.status === 'ALLOWED' ? (
                       <CheckCircle2 size={13} />
                     ) : (
                       <XCircle size={13} />
                     )}
-                    {connectivityResult.current_evaluation.status}
+                    {activeResult.current_evaluation.status}
                   </span>
                   <span className="meta-value">
-                    {connectivityResult.current_evaluation.matched_rule_id} (Prio{' '}
-                    {connectivityResult.current_evaluation.matched_rule_priority})
+                    {activeResult.current_evaluation.matched_rule_id} (Prio{' '}
+                    {activeResult.current_evaluation.matched_rule_priority})
                   </span>
                 </div>
               </div>
 
               <div
                 className={`mini-delta-card ${
-                  connectivityResult.risk_detected
-                    ? 'denied'
-                    : connectivityResult.proposed_evaluation.status === 'ALLOWED'
-                      ? 'allowed'
-                      : 'denied'
+                  activeResult.proposed_evaluation.status === 'ALLOWED'
+                    ? 'allowed'
+                    : 'denied'
                 }`}
               >
                 <span className="meta-label">AFTER (Proposed Policy)</span>
                 <div className="mini-delta-status">
-                  <span
-                    className={`badge ${
-                      connectivityResult.risk_detected
-                        ? 'badge-critical'
-                        : connectivityResult.proposed_evaluation.status === 'ALLOWED'
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                    <span
+                      className={`badge ${
+                        activeResult.proposed_evaluation.status === 'ALLOWED'
                           ? 'badge-allowed'
                           : 'badge-denied'
-                    }`}
-                  >
-                    {connectivityResult.risk_detected ? (
-                      <>
+                      }`}
+                    >
+                      {activeResult.proposed_evaluation.status === 'ALLOWED' ? (
+                        <>
+                          <CheckCircle2 size={13} />
+                          Firewall: ALLOWED
+                        </>
+                      ) : (
+                        <>
+                          <XCircle size={13} />
+                          Firewall: DENIED
+                        </>
+                      )}
+                    </span>
+                    {activeResult.risk_detected && (
+                      <span className="badge badge-critical">
                         <ShieldAlert size={13} />
-                        CRITICAL RISK ({connectivityResult.proposed_evaluation.status})
-                      </>
-                    ) : connectivityResult.proposed_evaluation.status === 'ALLOWED' ? (
-                      <>
-                        <CheckCircle2 size={13} />
-                        ALLOWED
-                      </>
-                    ) : (
-                      <>
-                        <XCircle size={13} />
-                        DENIED
-                      </>
+                        Guardrail: RISK
+                      </span>
                     )}
-                  </span>
+                  </div>
                   <span className="meta-value">
-                    {connectivityResult.proposed_evaluation.matched_rule_id} (Prio{' '}
-                    {connectivityResult.proposed_evaluation.matched_rule_priority})
+                    {activeResult.proposed_evaluation.matched_rule_id} (Prio{' '}
+                    {activeResult.proposed_evaluation.matched_rule_priority})
                   </span>
                 </div>
               </div>
             </div>
 
-            {connectivityResult.risk_detected && connectivityResult.violations.length > 0 && (
+            {activeResult.risk_detected && activeResult.violations.length > 0 && (
               <div className="violation-item" style={{ marginTop: '14px' }}>
                 <div className="violation-title">
-                  Guardrail Breach: {connectivityResult.violations[0].guardrail_id} —{' '}
-                  {connectivityResult.violations[0].name} [
-                  {connectivityResult.violations[0].severity}]
+                  Guardrail Breach: {activeResult.violations[0].guardrail_id} —{' '}
+                  {activeResult.violations[0].name} [
+                  {activeResult.violations[0].severity}]
                 </div>
                 <div className="violation-desc">
-                  {connectivityResult.recommendation}
+                  {activeResult.recommendation}
                 </div>
               </div>
             )}
